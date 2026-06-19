@@ -6,6 +6,20 @@
         <el-icon :size="24" class="text-cyan-400"><Monitor /></el-icon>
         <h1 class="app-title">OPC-UA 工业节点浏览与数据采集</h1>
       </div>
+
+      <div class="header-tabs">
+        <el-radio-group v-model="store.currentView" size="default" @change="handleViewChange">
+          <el-radio-button value="realtime">
+            <el-icon><Monitor /></el-icon>
+            <span>实时监控</span>
+          </el-radio-button>
+          <el-radio-button value="history">
+            <el-icon><Clock /></el-icon>
+            <span>历史回放</span>
+          </el-radio-button>
+        </el-radio-group>
+      </div>
+
       <div class="header-right">
         <el-badge :value="store.activeAlarmsCount" :max="99" class="alarm-badge">
           <el-icon :size="20" class="text-yellow-400"><Bell /></el-icon>
@@ -22,14 +36,15 @@
           :type="store.isConnected ? 'danger' : 'success'"
           size="small"
           @click="toggleConnection"
+          v-if="store.currentView === 'realtime'"
         >
           {{ store.isConnected ? '断开' : '连接' }}
         </el-button>
       </div>
     </header>
 
-    <!-- 主内容区域 -->
-    <div class="app-main">
+    <!-- 实时监控视图 -->
+    <div v-if="store.currentView === 'realtime'" class="app-main">
       <!-- 左侧面板: 节点树 -->
       <aside class="left-panel">
         <NodeTree />
@@ -100,16 +115,22 @@
         </div>
       </aside>
     </div>
+
+    <!-- 历史回放视图 -->
+    <div v-else class="app-main full-width">
+      <HistoryPlayback />
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { Monitor, Bell, CircleCheck, CircleClose } from '@element-plus/icons-vue'
+import { Monitor, Bell, CircleCheck, CircleClose, Clock } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useOpcuaStore } from './store/opcua'
 import NodeTree from './components/NodeTree.vue'
 import DataDashboard from './components/DataDashboard.vue'
+import HistoryPlayback from './components/HistoryPlayback.vue'
 import type { AlarmEvent } from './types'
 
 const store = useOpcuaStore()
@@ -164,6 +185,19 @@ function formatTime(timestamp: number): string {
   return new Date(timestamp).toLocaleTimeString('zh-CN', { hour12: false })
 }
 
+function handleViewChange(view: string) {
+  store.setView(view as 'realtime' | 'history')
+  if (view === 'history') {
+    if (updateTimer.value) {
+      clearInterval(updateTimer.value)
+      updateTimer.value = null
+    }
+  } else if (store.isConnected && !updateTimer.value) {
+    startSimulation()
+  }
+  ElMessage.success(view === 'history' ? '已切换到历史回放模式' : '已切换到实时监控模式')
+}
+
 onMounted(() => {
   store.connect()
   startSimulation()
@@ -194,12 +228,38 @@ onUnmounted(() => {
   background: rgba(15, 23, 42, 0.95);
   border-bottom: 1px solid rgba(71, 85, 105, 0.5);
   flex-shrink: 0;
+  gap: 20px;
 }
 
 .header-left {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.header-tabs {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+}
+
+.header-tabs :deep(.el-radio-button__inner) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 20px;
+  font-size: 14px;
+}
+
+.header-tabs :deep(.el-radio-button__original-radio:checked + .el-radio-button__inner) {
+  background: linear-gradient(90deg, #06b6d4, #22d3ee);
+  border-color: #06b6d4;
+  color: #fff;
+}
+
+.full-width {
+  width: 100% !important;
+  padding: 0 !important;
 }
 
 .app-title {

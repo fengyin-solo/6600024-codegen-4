@@ -60,3 +60,60 @@ export interface NodeDetail {
   history?: HistoryDataPoint[]
   subscriptions?: SubscriptionConfig[]
 }
+
+// 历史数据点
+export interface HistoryDataPoint {
+  nodeId: string
+  nodeName: string
+  value: number | boolean | string
+  unit?: string
+  quality: 'Good' | 'Bad' | 'Uncertain'
+  timestamp: number
+}
+
+// 历史事件
+export interface HistoryEvent {
+  id: string
+  nodeId: string
+  nodeName: string
+  severity: 'Critical' | 'High' | 'Medium' | 'Low' | 'Info'
+  message: string
+  timestamp: number
+  value?: number | boolean | string
+  threshold?: number
+  eventType: 'threshold_exceeded' | 'warning' | 'state_change' | 'info'
+}
+
+// 历史查询参数
+export interface HistoryQueryParams {
+  nodeIds: string[]
+  startTime: number
+  endTime: number
+  intervalSeconds?: number
+  severities?: string[]
+}
+
+// 历史概览
+export interface HistorySummary {
+  startTime: string
+  endTime: string
+  totalEvents: number
+  severityCounts: Record<string, number>
+  affectedNodes: number
+  nodeList: string[]
+}
+
+// 回放控制状态
+export interface PlaybackState {
+  isPlaying: boolean
+  currentTime: number
+  startTime: number
+  endTime: number
+  speed: number
+  selectedNodeIds: string[]
+  showEvents: boolean
+  showDataPoints: boolean
+}
+
+// 时间范围预设
+export type TimeRangePreset = '1h' | '6h' | '12h' | '24h' | '7d' | 'custom'
