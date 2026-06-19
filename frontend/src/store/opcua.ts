@@ -264,6 +264,21 @@ export const useOpcuaStore = defineStore('opcua', () => {
     return variables
   }
 
+  // 根据ID查找节点
+  function findNodeById(id: string): OPCUANode | null {
+    function search(nodes: OPCUANode[]): OPCUANode | null {
+      for (const node of nodes) {
+        if (node.id === id) return node
+        if (node.children) {
+          const found = search(node.children)
+          if (found) return found
+        }
+      }
+      return null
+    }
+    return search(nodeTree.value)
+  }
+
   // 选择节点
   function selectNode(node: OPCUANode) {
     selectedNode.value = node
@@ -316,6 +331,15 @@ export const useOpcuaStore = defineStore('opcua', () => {
     currentView.value = view
     if (view === 'realtime') {
       stopPlayback()
+    } else {
+      if (historyData.value.size === 0 && selectedHistoryNodes.value.length > 0) {
+        if (nodeTree.value.length === 0) {
+          initNodeTree()
+        }
+        setTimeout(() => {
+          loadMockHistoryData()
+        }, 100)
+      }
     }
   }
 

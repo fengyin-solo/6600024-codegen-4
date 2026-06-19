@@ -352,7 +352,7 @@ import { ref, computed, watch } from 'vue'
 import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
-import { LineChart } from 'echarts/charts'
+import { LineChart, ScatterChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, TitleComponent, MarkLineComponent, MarkPointComponent } from 'echarts/components'
 import { ElMessage } from 'element-plus'
 import {
@@ -362,7 +362,7 @@ import {
 import { useOpcuaStore } from '../store/opcua'
 import type { HistoryEvent } from '../types'
 
-use([CanvasRenderer, LineChart, GridComponent, TooltipComponent, TitleComponent, MarkLineComponent, MarkPointComponent])
+use([CanvasRenderer, LineChart, ScatterChart, GridComponent, TooltipComponent, TitleComponent, MarkLineComponent, MarkPointComponent])
 
 const store = useOpcuaStore()
 
@@ -386,12 +386,25 @@ const severities = [
   { value: 'Info', label: '信息', type: 'info' }
 ]
 
-const variableNodes = computed(() => store.getAllVariableNodes())
+const variableNodes = computed(() => {
+  try {
+    if (!store || typeof store.getAllVariableNodes !== 'function') return []
+    return store.getAllVariableNodes() || []
+  } catch (e) {
+    console.warn('getAllVariableNodes error:', e)
+    return []
+  }
+})
 
 const timelineMarkers = computed(() => {
-  return store.filteredHistoryEvents.filter(e =>
-    e.severity === 'Critical' || e.severity === 'High'
-  )
+  try {
+    const events = store.filteredHistoryEvents || []
+    return events.filter(e =>
+      e && (e.severity === 'Critical' || e.severity === 'High')
+    )
+  } catch (e) {
+    return []
+  }
 })
 
 function getNodeColor(nodeId: string): string {
@@ -399,21 +412,35 @@ function getNodeColor(nodeId: string): string {
 }
 
 function getNodeName(nodeId: string): string {
-  const node = store.findNodeById(nodeId)
-  return node?.name || nodeId
+  try {
+    const node = store.findNodeById && store.findNodeById(nodeId)
+    return node?.name || nodeId
+  } catch (e) {
+    return nodeId
+  }
 }
 
 function getNodeUnit(nodeId: string): string {
-  const node = store.findNodeById(nodeId)
-  return node?.unit || ''
+  try {
+    const node = store.findNodeById && store.findNodeById(nodeId)
+    return node?.unit || ''
+  } catch (e) {
+    return ''
+  }
 }
 
 function getCurrentPlaybackValue(nodeId: string) {
-  return store.currentPlaybackData.get(nodeId)
+  try {
+    return store.currentPlaybackData && store.currentPlaybackData.get(nodeId)
+  } catch (e) {
+    return null
+  }
 }
 
 function formatValue(value: any): string {
+  if (value === null || value === undefined) return '-'
   if (typeof value === 'number') {
+    if (isNaN(value)) return '-'
     return value.toFixed(2)
   }
   if (typeof value === 'boolean') {
@@ -423,34 +450,49 @@ function formatValue(value: any): string {
 }
 
 function formatTime(timestamp: number): string {
-  return new Date(timestamp * 1000).toLocaleTimeString('zh-CN', { hour12: false })
+  if (!timestamp || isNaN(timestamp)) return '--:--:--'
+  try {
+    return new Date(timestamp * 1000).toLocaleTimeString('zh-CN', { hour12: false })
+  } catch (e) {
+    return '--:--:--'
+  }
 }
 
 function formatDateTime(timestamp: number): string {
-  return new Date(timestamp * 1000).toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false
-  })
+  if (!timestamp || isNaN(timestamp)) return '----/--/-- --:--:--'
+  try {
+    return new Date(timestamp * 1000).toLocaleString('zh-CN', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    })
+  } catch (e) {
+    return '----/--/-- --:--:--'
+  }
 }
 
 function formatTimeRange(start: number, end: number): string {
+  if (!start || !end) return '未知范围'
   const hours = Math.round((end - start) / 3600)
+  if (isNaN(hours)) return '未知范围'
+  if (hours < 0) return '未知范围'
   if (hours < 24) return `${hours}小时`
   return `${Math.round(hours / 24)}天`
 }
 
 function getQualityClass(quality?: string): string {
+  if (!quality) return 'quality-uncertain'
   if (quality === 'Good') return 'quality-good'
   if (quality === 'Bad') return 'quality-bad'
   return 'quality-uncertain'
 }
 
 function getSeverityType(severity: string): string {
+  if (!severity) return 'info'
   switch (severity) {
     case 'Critical': return 'danger'
     case 'High': return 'danger'
@@ -462,6 +504,7 @@ function getSeverityType(severity: string): string {
 }
 
 function getSeverityLabel(severity: string): string {
+  if (!severity) return '未知'
   switch (severity) {
     case 'Critical': return '严重'
     case 'High': return '高'
@@ -473,6 +516,7 @@ function getSeverityLabel(severity: string): string {
 }
 
 function getEventTimelineType(severity: string): string {
+  if (!severity) return 'primary'
   switch (severity) {
     case 'Critical': return 'danger'
     case 'High': return 'danger'
@@ -484,155 +528,226 @@ function getEventTimelineType(severity: string): string {
 }
 
 function isCurrentEvent(event: HistoryEvent): boolean {
-  return Math.abs(event.timestamp - store.playbackState.currentTime) < 120
+  try {
+    if (!event || !event.timestamp || !store.playbackState) return false
+    return Math.abs(event.timestamp - store.playbackState.currentTime) < 120
+  } catch (e) {
+    return false
+  }
 }
 
 function handlePresetChange(preset: string) {
-  store.setTimeRangePreset(preset as any)
+  if (store.setTimeRangePreset) {
+    store.setTimeRangePreset(preset as any)
+  }
 }
 
 function handleDateChange() {
-  if (startDate.value && endDate.value) {
+  if (startDate.value && endDate.value && store.setCustomTimeRange) {
     store.setCustomTimeRange(startDate.value / 1000, endDate.value / 1000)
   }
 }
 
 function handleSeverityChange() {
   const checked = severities
-    .filter(s => store.eventSeverityFilter.includes(s.value))
+    .filter(s => (store.eventSeverityFilter || []).includes(s.value))
     .map(s => s.value)
-  store.setEventSeverityFilter(checked)
+  if (store.setEventSeverityFilter) {
+    store.setEventSeverityFilter(checked)
+  }
 }
 
 function handleSpeedChange(speed: number) {
-  store.setPlaybackSpeed(speed)
+  if (store.setPlaybackSpeed) {
+    store.setPlaybackSpeed(speed)
+  }
 }
 
 function handleSliderChange(value: number) {
-  store.seekPlayback(value)
+  if (store.seekPlayback) {
+    store.seekPlayback(value)
+  }
 }
 
 function stepForward() {
-  store.seekPlayback(store.playbackState.currentTime + 300)
+  if (store.seekPlayback && store.playbackState) {
+    store.seekPlayback(store.playbackState.currentTime + 300)
+  }
 }
 
 function stepBackward() {
-  store.seekPlayback(store.playbackState.currentTime - 300)
+  if (store.seekPlayback && store.playbackState) {
+    store.seekPlayback(store.playbackState.currentTime - 300)
+  }
 }
 
 function jumpToEvent(event: HistoryEvent) {
-  store.seekPlayback(event.timestamp)
-  if (!store.playbackState.isPlaying) {
-    store.startPlayback()
+  try {
+    if (!event || !event.timestamp) return
+    if (store.seekPlayback) {
+      store.seekPlayback(event.timestamp)
+    }
+    if (store.playbackState && !store.playbackState.isPlaying && store.startPlayback) {
+      store.startPlayback()
+    }
+  } catch (e) {
+    console.warn('jumpToEvent error:', e)
   }
 }
 
 function getMarkerPosition(event: HistoryEvent): number {
-  const range = store.playbackState.endTime - store.playbackState.startTime
-  if (range === 0) return 0
-  return ((event.timestamp - store.playbackState.startTime) / range) * 100
+  try {
+    if (!event || !event.timestamp || !store.playbackState) return 0
+    const range = store.playbackState.endTime - store.playbackState.startTime
+    if (range === 0 || isNaN(range)) return 0
+    const pos = ((event.timestamp - store.playbackState.startTime) / range) * 100
+    return Math.max(0, Math.min(100, isNaN(pos) ? 0 : pos))
+  } catch (e) {
+    return 0
+  }
 }
 
 function getProgressPercent(): number {
-  const range = store.playbackState.endTime - store.playbackState.startTime
-  if (range === 0) return 0
-  return Math.round(
-    ((store.playbackState.currentTime - store.playbackState.startTime) / range) * 100
-  )
+  try {
+    if (!store.playbackState) return 0
+    const range = store.playbackState.endTime - store.playbackState.startTime
+    if (range === 0 || isNaN(range)) return 0
+    const pct = Math.round(
+      ((store.playbackState.currentTime - store.playbackState.startTime) / range) * 100
+    )
+    return Math.max(0, Math.min(100, isNaN(pct) ? 0 : pct))
+  } catch (e) {
+    return 0
+  }
 }
 
 function buildHistoryChartOption(nodeId: string) {
-  const data = store.historyData.get(nodeId) || []
-  const chartData = data.map(p => [p.timestamp * 1000, p.value])
-  const color = getNodeColor(nodeId)
-  const events = store.filteredHistoryEvents.filter(e => e.nodeId === nodeId)
-  const markPoints = events.slice(0, 10).map(e => ({
-    name: e.message,
-    coord: [e.timestamp * 1000, e.value],
-    value: e.severity === 'Critical' ? '!!' : '!',
-    itemStyle: {
-      color: e.severity === 'Critical' ? '#ef4444' : e.severity === 'High' ? '#f97316' : '#eab308'
-    }
-  }))
+  try {
+    const rawData = store.historyData.get(nodeId) || []
+    const chartData = rawData
+      .filter((p: any) => p && p.timestamp && p.value !== undefined && p.value !== null)
+      .map((p: any) => {
+        const v = typeof p.value === 'boolean' ? (p.value ? 1 : 0) : Number(p.value)
+        return [p.timestamp * 1000, isNaN(v) ? 0 : v]
+      })
+    const color = getNodeColor(nodeId)
+    const unit = getNodeUnit(nodeId)
+    const nodeName = getNodeName(nodeId)
 
-  const currentTime = store.playbackState.currentTime * 1000
-  const currentPoint = data.find(p => Math.abs(p.timestamp - store.playbackState.currentTime) < 60)
-
-  return {
-    tooltip: {
-      trigger: 'axis' as const,
-      formatter: (params: any) => {
-        const data = params[0]
-        const time = new Date(data.value[0])
-        return `<div>
-          <div>${time.toLocaleString('zh-CN', { hour12: false })}</div>
-          <div style="color: ${color}; font-weight: bold;">
-            ${getNodeName(nodeId)}: ${data.value[1]} ${getNodeUnit(nodeId)}
-          </div>
-        </div>`
+    const events = (store.filteredHistoryEvents || []).filter((e: any) => e && e.nodeId === nodeId)
+    const markPoints: any[] = []
+    events.slice(0, 10).forEach((e: any) => {
+      if (e && e.timestamp && e.value !== undefined) {
+        try {
+          markPoints.push({
+            name: e.message || 'event',
+            coord: [e.timestamp * 1000, Number(e.value) || 0],
+            value: e.severity === 'Critical' ? '!!' : '!',
+            itemStyle: {
+              color: e.severity === 'Critical' ? '#ef4444' : e.severity === 'High' ? '#f97316' : '#eab308'
+            }
+          })
+        } catch (_) { /* skip invalid point */ }
       }
-    },
-    grid: { left: 50, right: 20, top: 10, bottom: 30 },
-    xAxis: {
-      type: 'time' as const,
-      axisLabel: { color: '#999', formatter: '{HH}:{mm}' },
-      axisLine: { lineStyle: { color: '#444' } },
-      min: store.playbackState.startTime * 1000,
-      max: store.playbackState.endTime * 1000
-    },
-    yAxis: {
-      type: 'value' as const,
-      axisLabel: { color: '#999' },
-      splitLine: { lineStyle: { color: '#333' } }
-    },
-    series: [
-      {
-        type: 'line',
-        data: chartData,
-        smooth: true,
-        lineStyle: { color, width: 2 },
-        areaStyle: {
-          color: {
-            type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: [
-              { offset: 0, color: color + '40' },
-              { offset: 1, color: color + '05' }
-            ]
-          }
-        },
-        symbol: 'none',
-        markLine: {
-          silent: true,
-          symbol: 'none',
-          lineStyle: { color: '#fff', width: 2, type: 'dashed' as const },
-          data: [{ xAxis: currentTime }],
-          label: {
-            formatter: '当前',
-            color: '#fff',
-            backgroundColor: '#333',
-            padding: [2, 6],
-            borderRadius: 4
-          }
-        },
-        markPoint: {
-          symbol: 'pin',
-          symbolSize: 30,
-          data: markPoints
+    })
+
+    const pb = store.playbackState || { startTime: 0, endTime: 0, currentTime: 0 }
+    const currentTime = pb.currentTime * 1000
+    let currentPoint: any = null
+    if (rawData.length > 0) {
+      currentPoint = rawData.reduce((prev: any, curr: any) =>
+        Math.abs(curr.timestamp - pb.currentTime) < Math.abs(prev.timestamp - pb.currentTime) ? curr : prev
+      )
+    }
+
+    const scatterSeries: any = currentPoint && currentPoint.value !== undefined ? {
+      type: 'scatter',
+      data: [[currentTime, typeof currentPoint.value === 'boolean' ? (currentPoint.value ? 1 : 0) : Number(currentPoint.value)]],
+      symbolSize: 12,
+      itemStyle: { color: '#fff', borderColor: color, borderWidth: 3 }
+    } : { type: 'scatter', data: [] }
+
+    return {
+      tooltip: {
+        trigger: 'axis' as const,
+        formatter: (params: any) => {
+          if (!params || !params.length || !params[0] || !params[0].value) return ''
+          const p = params[0]
+          const time = new Date(p.value[0])
+          return `<div style="font-size:12px;">
+            <div>${time.toLocaleString('zh-CN', { hour12: false })}</div>
+            <div style="color: ${color}; font-weight: bold; margin-top:4px;">
+              ${nodeName}: ${p.value[1]} ${unit}
+            </div>
+          </div>`
         }
       },
-      currentPoint ? {
-        type: 'scatter',
-        data: [[currentTime, currentPoint.value]],
-        symbolSize: 12,
-        itemStyle: { color: '#fff', borderColor: color, borderWidth: 3 }
-      } : { type: 'scatter', data: [] }
-    ]
+      grid: { left: 50, right: 20, top: 10, bottom: 30 },
+      xAxis: {
+        type: 'time' as const,
+        axisLabel: { color: '#999', formatter: '{HH}:{mm}' },
+        axisLine: { lineStyle: { color: '#444' } },
+        min: pb.startTime * 1000,
+        max: pb.endTime * 1000
+      },
+      yAxis: {
+        type: 'value' as const,
+        axisLabel: { color: '#999' },
+        splitLine: { lineStyle: { color: '#333' } }
+      },
+      series: [
+        {
+          type: 'line',
+          data: chartData,
+          smooth: true,
+          lineStyle: { color, width: 2 },
+          areaStyle: {
+            color: {
+              type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+              colorStops: [
+                { offset: 0, color: color + '40' },
+                { offset: 1, color: color + '05' }
+              ]
+            }
+          },
+          symbol: 'none',
+          markLine: {
+            silent: true,
+            symbol: 'none',
+            lineStyle: { color: '#ffffff', width: 2, type: 'dashed' as const },
+            data: [{ xAxis: currentTime }],
+            label: {
+              formatter: '当前',
+              color: '#fff',
+              backgroundColor: '#333',
+              padding: [2, 6],
+              borderRadius: 4
+            }
+          },
+          markPoint: {
+            symbol: 'pin',
+            symbolSize: 30,
+            data: markPoints
+          }
+        },
+        scatterSeries
+      ]
+    }
+  } catch (e) {
+    console.error('buildHistoryChartOption error:', e)
+    return {
+      grid: { left: 50, right: 20, top: 10, bottom: 30 },
+      xAxis: { type: 'time' as const, data: [] },
+      yAxis: { type: 'value' as const },
+      series: [{ type: 'line', data: [] }]
+    }
   }
 }
 
 watch(
-  () => store.playbackState.currentTime,
-  () => {}
+  () => store.playbackState?.currentTime,
+  () => {},
+  { deep: false }
 )
 </script>
 

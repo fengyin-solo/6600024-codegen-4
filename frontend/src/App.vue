@@ -1,122 +1,49 @@
 <template>
   <div class="app-container">
-    <!-- 顶部导航栏 -->
     <header class="app-header">
       <div class="header-left">
-        <el-icon :size="24" class="text-cyan-400"><Monitor /></el-icon>
+        <el-icon :size="24" class="text-cyan-400">
+          <Monitor />
+        </el-icon>
         <h1 class="app-title">OPC-UA 工业节点浏览与数据采集</h1>
       </div>
-
       <div class="header-tabs">
-        <el-radio-group v-model="store.currentView" size="default" @change="handleViewChange">
-          <el-radio-button value="realtime">
-            <el-icon><Monitor /></el-icon>
-            <span>实时监控</span>
-          </el-radio-button>
-          <el-radio-button value="history">
-            <el-icon><Clock /></el-icon>
-            <span>历史回放</span>
-          </el-radio-button>
+        <el-radio-group :model-value="store.currentView" size="default" @update:model-value="handleChange">
+          <el-radio-button value="realtime">实时监控</el-radio-button>
+          <el-radio-button value="history">历史回放</el-radio-button>
         </el-radio-group>
       </div>
-
       <div class="header-right">
-        <el-badge :value="store.activeAlarmsCount" :max="99" class="alarm-badge">
-          <el-icon :size="20" class="text-yellow-400"><Bell /></el-icon>
+        <el-badge :value="unackedAlarmCount" :hidden="unackedAlarmCount === 0" class="alarm-badge">
+          <el-icon :size="20" class="text-yellow-400">
+            <Bell />
+          </el-icon>
         </el-badge>
-        <el-tag type="success" v-if="store.isConnected" class="status-tag">
-          <el-icon><CircleCheck /></el-icon>
-          在线
+        <span class="time-display">{{ currentTime }}</span>
+        <el-tag v-if="store.isConnected" type="success" effect="dark" class="status-tag">
+          <span class="status-dot online"></span>在线
         </el-tag>
-        <el-tag type="danger" v-else class="status-tag">
-          <el-icon><CircleClose /></el-icon>
-          离线
+        <el-tag v-else type="danger" effect="dark" class="status-tag">
+          <span class="status-dot offline"></span>离线
         </el-tag>
         <el-button
+          v-if="store.currentView === 'realtime'"
           :type="store.isConnected ? 'danger' : 'success'"
           size="small"
           @click="toggleConnection"
-          v-if="store.currentView === 'realtime'"
         >
           {{ store.isConnected ? '断开' : '连接' }}
         </el-button>
       </div>
     </header>
-
-    <!-- 实时监控视图 -->
     <div v-if="store.currentView === 'realtime'" class="app-main">
-      <!-- 左侧面板: 节点树 -->
       <aside class="left-panel">
         <NodeTree />
       </aside>
-
-      <!-- 中央区域: 仪表盘 -->
-      <main class="center-panel">
+      <main class="main-content">
         <DataDashboard />
       </main>
-
-      <!-- 右侧面板: 报警列表 -->
-      <aside class="right-panel">
-        <div class="alarm-panel">
-          <div class="alarm-header">
-            <h3 class="text-lg font-bold text-yellow-400">报警事件</h3>
-            <el-button type="danger" size="small" text @click="store.clearAlarms()" v-if="store.alarms.length > 0">
-              清空
-            </el-button>
-          </div>
-
-          <div class="alarm-stats">
-            <el-tag type="danger" size="small">严重: {{ criticalCount }}</el-tag>
-            <el-tag type="warning" size="small">活跃: {{ store.activeAlarmsCount }}</el-tag>
-            <el-tag type="info" size="small">总计: {{ store.alarms.length }}</el-tag>
-          </div>
-
-          <div class="alarm-list">
-            <div
-              v-for="alarm in store.alarms"
-              :key="alarm.id"
-              class="alarm-item"
-              :class="{
-                'alarm-critical': alarm.severity === 'Critical',
-                'alarm-high': alarm.severity === 'High',
-                'alarm-medium': alarm.severity === 'Medium',
-                'alarm-acknowledged': alarm.acknowledged
-              }"
-            >
-              <div class="alarm-item-header">
-                <el-tag
-                  :type="getSeverityType(alarm.severity)"
-                  size="small"
-                  effect="dark"
-                >
-                  {{ getSeverityLabel(alarm.severity) }}
-                </el-tag>
-                <span class="alarm-time">{{ formatTime(alarm.timestamp) }}</span>
-              </div>
-              <div class="alarm-item-body">
-                <span class="alarm-node">{{ alarm.nodeName }}</span>
-                <p class="alarm-message">{{ alarm.message }}</p>
-              </div>
-              <el-button
-                v-if="!alarm.acknowledged"
-                type="primary"
-                size="small"
-                text
-                @click="store.acknowledgeAlarm(alarm.id)"
-              >
-                确认
-              </el-button>
-            </div>
-
-            <div v-if="store.alarms.length === 0" class="no-alarms">
-              <el-empty description="暂无报警" :image-size="60" />
-            </div>
-          </div>
-        </div>
-      </aside>
     </div>
-
-    <!-- 历史回放视图 -->
     <div v-else class="app-main full-width">
       <HistoryPlayback />
     </div>
@@ -124,21 +51,31 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { Monitor, Bell, CircleCheck, CircleClose, Clock } from '@element-plus/icons-vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { Monitor, Bell } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useOpcuaStore } from './store/opcua'
 import NodeTree from './components/NodeTree.vue'
 import DataDashboard from './components/DataDashboard.vue'
 import HistoryPlayback from './components/HistoryPlayback.vue'
-import type { AlarmEvent } from './types'
 
 const store = useOpcuaStore()
+const currentTime = ref('')
 const updateTimer = ref<number | null>(null)
+const timeTimer = ref<number | null>(null)
+const unackedAlarmCount = computed(() => store.alarms.filter(a => !a.acknowledged).length)
 
-const criticalCount = computed(() =>
-  store.alarms.filter(a => a.severity === 'Critical' && !a.acknowledged).length
-)
+function updateTime() {
+  const now = new Date()
+  currentTime.value = now.toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  })
+}
 
 function toggleConnection() {
   if (store.isConnected) {
@@ -161,31 +98,7 @@ function startSimulation() {
   }, 1000)
 }
 
-function getSeverityType(severity: AlarmEvent['severity']) {
-  switch (severity) {
-    case 'Critical': return 'danger'
-    case 'High': return 'danger'
-    case 'Medium': return 'warning'
-    case 'Low': return 'info'
-    case 'Info': return 'info'
-  }
-}
-
-function getSeverityLabel(severity: AlarmEvent['severity']) {
-  switch (severity) {
-    case 'Critical': return '严重'
-    case 'High': return '高'
-    case 'Medium': return '中'
-    case 'Low': return '低'
-    case 'Info': return '信息'
-  }
-}
-
-function formatTime(timestamp: number): string {
-  return new Date(timestamp).toLocaleTimeString('zh-CN', { hour12: false })
-}
-
-function handleViewChange(view: string) {
+function handleChange(view: string) {
   store.setView(view as 'realtime' | 'history')
   if (view === 'history') {
     if (updateTimer.value) {
@@ -199,14 +112,15 @@ function handleViewChange(view: string) {
 }
 
 onMounted(() => {
+  updateTime()
+  timeTimer.value = window.setInterval(updateTime, 1000)
   store.connect()
   startSimulation()
 })
 
 onUnmounted(() => {
-  if (updateTimer.value) {
-    clearInterval(updateTimer.value)
-  }
+  if (updateTimer.value) clearInterval(updateTimer.value)
+  if (timeTimer.value) clearInterval(timeTimer.value)
 })
 </script>
 
@@ -243,25 +157,6 @@ onUnmounted(() => {
   justify-content: center;
 }
 
-.header-tabs :deep(.el-radio-button__inner) {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 20px;
-  font-size: 14px;
-}
-
-.header-tabs :deep(.el-radio-button__original-radio:checked + .el-radio-button__inner) {
-  background: linear-gradient(90deg, #06b6d4, #22d3ee);
-  border-color: #06b6d4;
-  color: #fff;
-}
-
-.full-width {
-  width: 100% !important;
-  padding: 0 !important;
-}
-
 .app-title {
   font-size: 18px;
   font-weight: bold;
@@ -276,127 +171,73 @@ onUnmounted(() => {
   gap: 16px;
 }
 
+.alarm-badge :deep(.el-badge__content) {
+  margin-right: 0;
+  margin-top: 0;
+}
+
+.time-display {
+  font-size: 13px;
+  color: #94a3b8;
+  font-family: 'Courier New', monospace;
+}
+
 .status-tag {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  font-size: 12px;
+  padding: 4px 10px;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  animation: pulse 2s ease-in-out infinite;
+}
+
+.status-dot.online {
+  background: #4ade80;
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.6);
+}
+
+.status-dot.offline {
+  background: #f87171;
+  box-shadow: 0 0 8px rgba(248, 113, 113, 0.6);
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
 }
 
 .app-main {
   flex: 1;
   display: flex;
   overflow: hidden;
+  padding: 16px;
+  gap: 16px;
 }
 
 .left-panel {
-  width: 320px;
-  background: rgba(30, 41, 59, 0.6);
-  border-right: 1px solid rgba(71, 85, 105, 0.5);
-  overflow-y: auto;
+  width: 300px;
   flex-shrink: 0;
-}
-
-.center-panel {
-  flex: 1;
-  overflow-y: auto;
-  background: #0f172a;
-}
-
-.right-panel {
-  width: 340px;
-  background: rgba(30, 41, 59, 0.6);
-  border-left: 1px solid rgba(71, 85, 105, 0.5);
-  overflow-y: auto;
-  flex-shrink: 0;
-}
-
-.alarm-panel {
-  padding: 12px;
-  height: 100%;
   display: flex;
   flex-direction: column;
+  gap: 16px;
 }
 
-.alarm-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-
-.alarm-stats {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.alarm-list {
+.main-content {
   flex: 1;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 16px;
+  min-width: 0;
 }
 
-.alarm-item {
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(71, 85, 105, 0.5);
-  border-radius: 6px;
-  padding: 10px;
-  border-left: 3px solid #64748b;
-}
-
-.alarm-critical {
-  border-left-color: #ef4444;
-  background: rgba(239, 68, 68, 0.08);
-}
-
-.alarm-high {
-  border-left-color: #f97316;
-  background: rgba(249, 115, 22, 0.05);
-}
-
-.alarm-medium {
-  border-left-color: #eab308;
-  background: rgba(234, 179, 8, 0.05);
-}
-
-.alarm-acknowledged {
-  opacity: 0.5;
-}
-
-.alarm-item-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
-}
-
-.alarm-time {
-  font-size: 11px;
-  color: #64748b;
-  font-family: monospace;
-}
-
-.alarm-node {
-  font-size: 12px;
-  color: #94a3b8;
-  font-weight: 500;
-}
-
-.alarm-message {
-  font-size: 13px;
-  color: #cbd5e1;
-  margin-top: 4px;
-}
-
-.no-alarms {
-  display: flex;
-  justify-content: center;
-  padding-top: 40px;
-}
-
-.alarm-badge {
-  cursor: pointer;
+.full-width {
+  width: 100% !important;
+  padding: 16px !important;
 }
 </style>
